@@ -198,8 +198,16 @@ def cleavage_outcome(protease, linker, upstream_seq, downstream_seq):
     """
     site_in_linker = protease.site.replace("|", "")
     full = upstream_seq + linker + downstream_seq
-    pattern = protease.pattern()
-    match = pattern.search(full)
+    linker_start = len(upstream_seq)
+    linker_end = linker_start + len(linker)
+    # The site that matters is the one in the linker. Taking the first match in
+    # the construct would mistake an off-target occurrence in the upstream
+    # domain for the intended junction and report the wrong scar, so prefer a
+    # match that starts inside the linker and only fall back to the first one
+    # anywhere if the linker carries no site at all.
+    matches = list(protease.pattern().finditer(full))
+    match = next((m for m in matches if linker_start <= m.start() < linker_end),
+                 matches[0] if matches else None)
     outcome = {"cleaves": bool(match), "site": site_in_linker,
                "scar_upstream": None, "scar_downstream": None,
                "downstream_nterm": None, "upstream_cterm": None,
@@ -217,8 +225,6 @@ def cleavage_outcome(protease, linker, upstream_seq, downstream_seq):
     outcome["downstream_nterm"] = downstream_fragment[:12]
     # residues of the construct that are neither upstream nor downstream domain,
     # i.e. linker-derived, and therefore left behind on each fragment
-    linker_start = len(upstream_seq)
-    linker_end = linker_start + len(linker)
     outcome["scar_upstream"] = max(0, min(cut, linker_end) - linker_start)
     outcome["scar_downstream"] = max(0, linker_end - max(cut, linker_start))
     return outcome
