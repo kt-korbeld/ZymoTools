@@ -56,3 +56,15 @@ def test_offtarget_site_upstream_is_warned_about():
 def test_site_too_long_for_the_linker_explains_itself():
     text = describe_linker(find_protease("TEV"), 5, UPSTREAM, MET_DOMAIN)
     assert "needs 6 residues" in text
+
+
+def test_over_cap_junction_is_still_described():
+    """
+    A junction too long for pyDisgro still gets its scar analysis: the warning
+    leads, but refusing to say anything made the panel look broken.
+    """
+    text = describe_linker(find_protease("TEV"), 21, UPSTREAM, MET_DOMAIN)
+    assert text.startswith("WARNING:")
+    assert "over the 18 residue pyDisgro limit" in text
+    assert "Linker (21 aa)" in text
+    assert "Scar:           none" in text

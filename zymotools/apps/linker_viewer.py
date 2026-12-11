@@ -30,22 +30,32 @@ PROTEASE_CHOICES = dict([("", "(none)")]
                            for name, p in sorted(PROTEASES.items())])
 
 
-def describe_linker(protease, length, upstream, downstream):
+def describe_linker(protease, length, upstream, downstream, max_linker=MAX_LINKER):
     """
     The text the Cleavage site card shows: the composed linker, what the
     construct cleaves into, the scar on the downstream domain, and anything
     that would stop the cut happening or make it happen twice.
 
+    A junction too long for pyDisgro is still described, with the warning
+    first. Whether it can be cleaved scarlessly is a property of the two
+    sequences and does not stop being true because the linker cannot be
+    built: refusing to say anything here just makes the panel look broken.
+
     Kept out of the reactive so it can be tested without a browser.
     """
+    lines = []
+    if length > max_linker:
+        lines.append("WARNING:        {} residues is over the {} residue pyDisgro "
+                     "limit, so fuse will not build this junction. Trim the "
+                     "termini or try the other orientation.".format(length, max_linker))
     try:
         linker, info = design_linker(protease, length, downstream_seq=downstream)
     except ValueError as exc:
-        return str(exc)
+        return "\n".join(lines + [str(exc)])
     outcome = cleavage_outcome(protease, linker, upstream, downstream)
-    lines = ["Linker ({} aa): {}".format(len(linker), linker),
-             "Cleaves to:     ...{} + {}".format(protease.p_side,
-                                                 outcome["downstream_nterm"] or "")]
+    lines.append("Linker ({} aa): {}".format(len(linker), linker))
+    lines.append("Cleaves to:     ...{} + {}".format(
+        protease.p_side, outcome["downstream_nterm"] or ""))
     scar = outcome["scar_downstream"]
     if scar == 0:
         supplied = downstream[:info["scarless_prefix"]]
@@ -231,10 +241,6 @@ def server(input, output, session):
         length, _ = path()
         _, buffered = residues_for_length(length, buffer=5)
         wanted = int(input.linkerlen()) or buffered
-        if wanted > MAX_LINKER:
-            return ("{} residues is over the {} residue pyDisgro limit, so this "
-                    "junction cannot be built. Trim the termini or choose another "
-                    "orientation.".format(wanted, MAX_LINKER))
         try:
             upstream, downstream = junction_sequences()
         except Exception as exc:  # noqa: BLE001
