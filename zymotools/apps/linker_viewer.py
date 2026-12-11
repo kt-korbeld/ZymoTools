@@ -3,6 +3,11 @@ Shiny app for interactively estimating fusion-linker length.
 Upload a PDB, pick a start and end residue (typically the two chain termini to
 be fused), and the app traces the shortest solvent path around the protein and
 reports the minimum linker length in residues.
+
+Picking a protease as well turns that number into a sequence. The End Path
+selection is what decides this: it is the start of the downstream segment, so
+it is what the P' side of a cleavage site lands on. Change it and the scar
+changes with it, which is easier to see here than to work out by hand.
 """
 
 import base64
@@ -10,7 +15,58 @@ import base64
 import MDAnalysis
 from shiny import App, ui, reactive, render
 
+from ..fuse import MAX_LINKER
 from ..linker import shortest_linker_path, residues_for_length
+from ..proteases import (cleavage_outcome, design_linker, load_proteases,
+                         scan_offtarget)
+# the upload is restricted to .pdb, and Shiny's temp datapath does not reliably
+# keep that suffix, so parse as PDB rather than letting load_atom_records guess
+from ..structure import read_pdb_records, records_to_sequence
+
+# only sites that can actually be put in a linker are offered
+PROTEASES = {name: p for name, p in load_proteases().items() if p.linear and p.site}
+PROTEASE_CHOICES = dict([("", "(none)")]
+                        + [(name, "{}  {}".format(name, p.site))
+                           for name, p in sorted(PROTEASES.items())])
+
+
+def describe_linker(protease, length, upstream, downstream):
+    """
+    The text the Cleavage site card shows: the composed linker, what the
+    construct cleaves into, the scar on the downstream domain, and anything
+    that would stop the cut happening or make it happen twice.
+
+    Kept out of the reactive so it can be tested without a browser.
+    """
+    try:
+        linker, info = design_linker(protease, length, downstream_seq=downstream)
+    except ValueError as exc:
+        return str(exc)
+    outcome = cleavage_outcome(protease, linker, upstream, downstream)
+    lines = ["Linker ({} aa): {}".format(len(linker), linker),
+             "Cleaves to:     ...{} + {}".format(protease.p_side,
+                                                 outcome["downstream_nterm"] or "")]
+    scar = outcome["scar_downstream"]
+    if scar == 0:
+        supplied = downstream[:info["scarless_prefix"]]
+        lines.append("Scar:           none"
+                     + (", the domain's own {} supplies P'".format(supplied)
+                        if supplied else ", this site adds nothing downstream"))
+    else:
+        lines.append("Scar:           {} residue(s) ({}) before the downstream domain"
+                     .format(scar, info["added_p_prime"]))
+    if info["blocked_by"]:
+        lines.append("WARNING:        {} at P1' blocks cleavage by {}"
+                     .format(info["blocked_by"], protease.name))
+    # the site occurring anywhere else cuts the construct in two
+    hits = scan_offtarget(upstream + linker + downstream, proteases=[protease],
+                          exclude_span=outcome["span"])
+    if hits:
+        lines.append("WARNING:        site also occurs at {} in the construct"
+                     .format(", ".join(str(pos + 1) for _, pos, _ in hits)))
+    else:
+        lines.append("Off-target:     none in the two selected chains")
+    return "\n".join(lines)
 
 
 app_ui = ui.page_fluid(
@@ -60,6 +116,13 @@ app_ui = ui.page_fluid(
     ),
     ui.input_action_button("calcpath", "Calculate Shortest Path"),
     ui.output_text_verbatim("showlen"),
+    ui.card(
+        ui.card_header("Cleavage site (optional)"),
+        ui.input_select("protease", "Protease", PROTEASE_CHOICES, selected=""),
+        ui.input_numeric("linkerlen", "Linker length (0 = use the length above)",
+                         0, min=0, max=MAX_LINKER),
+        ui.output_text_verbatim("showlinker"),
+    ),
 )
 
 
@@ -140,6 +203,43 @@ def server(input, output, session):
             "This requires at least {} amino acids (3.8Å/aa).\n"
             "Add 5 as a buffer: {} amino acids".format(round(length, 2), minimum, buffered)
         )
+
+
+    def junction_sequences():
+        """
+        (upstream, downstream) sequences either side of the junction, as the
+        two selections define it. The downstream one is what a cleavage site's
+        P' side lands on, so it decides whether the junction can be scarless.
+        """
+        fileinfo = input.pdbfile()
+        records = read_pdb_records(fileinfo[0]["datapath"])
+        upstream = records_to_sequence(records, input.sel_chain1(),
+                                       last=int(input.startres()))
+        downstream = records_to_sequence(records, input.sel_chain2(),
+                                         first=int(input.endres()))
+        return upstream, downstream
+
+    @output
+    @render.text
+    def showlinker():
+        name = input.protease()
+        if not name:
+            return "Pick a protease to compose a linker carrying its site."
+        protease = PROTEASES[name]
+        if input.calcpath() == 0:
+            return "Calculate the shortest path first, or set a linker length."
+        length, _ = path()
+        _, buffered = residues_for_length(length, buffer=5)
+        wanted = int(input.linkerlen()) or buffered
+        if wanted > MAX_LINKER:
+            return ("{} residues is over the {} residue pyDisgro limit, so this "
+                    "junction cannot be built. Trim the termini or choose another "
+                    "orientation.".format(wanted, MAX_LINKER))
+        try:
+            upstream, downstream = junction_sequences()
+        except Exception as exc:  # noqa: BLE001
+            return "could not read the sequence: {}".format(exc)
+        return describe_linker(protease, wanted, upstream, downstream)
 
 
 app = App(app_ui, server)

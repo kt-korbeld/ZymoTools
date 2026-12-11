@@ -152,7 +152,20 @@ A typical command to estimate the linker length is:
 zymotools linker --struc design.pdb --chain-start A --start 108 --chain-end   B --end   1
 ```
 Reports the shortest path around the protein and the minimum linker length in residues.
-To visually inspect how this shortest path looks, a shiny 
+To visually inspect how this shortest path looks, a shiny app is available:
+```bash
+zymotools view-linker
+```
+Upload a PDB, select the chain and residue at either end of the path, and the app traces the
+shortest solvent path and reports the minimum linker length in residues, drawing the path as
+spheres on a cartoon of the structure. As with `view-hotspots`, it opens in your local browser and
+so should not be run on an HPC cluster without access to a browser.
+
+Picking a protease in the same app turns that length into a sequence: it composes the linker,
+reports what the construct cleaves into and how many residues are left on the downstream domain,
+and warns if the site occurs elsewhere in the two selected chains or if the residue at P' blocks
+cleavage. The End Path selection is what decides this, being the start of the downstream segment,
+so changing it shows the scar change with it.
 
 **5. Choose a protease cleavage site (optional)**
 
