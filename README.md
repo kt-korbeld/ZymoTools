@@ -150,7 +150,14 @@ A typical command to estimate the linker length is:
 zymotools linker --struc design.pdb --chain-start A --start 108 --chain-end   B --end   1
 ```
 Reports the shortest path around the protein and the minimum linker length in residues.
-To visually inspect how this shortest path looks, a shiny 
+To visually inspect how this shortest path looks, a shiny app is available:
+```bash
+zymotools view-linker
+```
+Upload a PDB, select the chain and residue at either end of the path, and the app traces the
+shortest solvent path and reports the minimum linker length in residues. The path is drawn as
+spheres on top of a cartoon of the structure. As with `view-hotspots`, this opens in your local
+browser and so should not be run on an HPC cluster without access to a browser.
 
 **5. Fuse designs into the final constructs**
 
@@ -162,16 +169,16 @@ length estimation implemented in `linker` and then constructing the linker using
 [Disgro](https://github.com/aa14k/Disgro). A typical command to fuse the binder looks like:
 
 ```bash
-python pipeline.py fuse --struc runs/struc_1/accepted/ --outdir runs/struc_1/fused
+zymotools fuse --struc runs/struc_1/accepted/ --outdir runs/struc_1/fused
 ```
 Where `--struc` specifies either an input structure or directory with input structures.
 The linker defaults to `GGGSGGGSENLYFQS`: flexible GS spacer plus a TEV site, 
-so the halves can be separated again after expression, resulting in a a 15-residue linker.
+so the halves can be separated again after expression, resulting in a 15-residue linker.
 Other linkers can be set using `--linker` and are limited to a maximum length of 18-residues.
 If the target or binders have flexible N- or C- termini that should be optimized alongside 
 the linker, the `--optimize-term` flag can be added. If these flexible termini should be 
 overwritten by the linker, use `--replace-term` instead. `--check-only` does the linker length calculation only. 
-The output are s one construct per design plus a `fusion_report.csv` reporting every design including the rejects.
+The output is one construct per design plus a `fusion_report.csv` reporting every design including the rejects.
 
 ## Notes and caveats
 - the input structure should be well-prepared. if a crystal structure is used, co-solvents should be removed,

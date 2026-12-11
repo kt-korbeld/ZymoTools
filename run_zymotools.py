@@ -4,7 +4,7 @@ Wrapper to run the pipeline without installation.
 Adds this directory to ``sys.path`` and calls the package CLI, so both
 of these work from anywhere (including inside a SLURM ``--wrap`` job):
 
-python zymotools.py <command> [options]
+python run_zymotools.py <command> [options]
 python -m zymotools <command> [options]
 """
 
