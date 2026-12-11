@@ -30,6 +30,26 @@ PROTEASE_CHOICES = dict([("", "(none)")]
                            for name, p in sorted(PROTEASES.items())])
 
 
+def usable_chains(chainids, current_1, current_2):
+    """
+    Keep each chain selection if the uploaded structure has it, else fall back
+    to the first and last chain -- for a two-chain complex, one of each.
+
+    The selects start on a hardcoded "A", so a structure whose chains are named
+    anything else (1TGS is Z and I) left the selection pointing at a chain that
+    is not there. Selecting it returned no atoms, and min()/max() of the empty
+    resid list raised, which killed the whole effect before the structure was
+    ever sent to the viewport: a black viewer and dead selects, from a file
+    that was perfectly fine.
+    """
+    chainids = list(chainids)
+    if not chainids:
+        return None, None
+    chain_1 = current_1 if current_1 in chainids else chainids[0]
+    chain_2 = current_2 if current_2 in chainids else chainids[-1]
+    return chain_1, chain_2
+
+
 def describe_linker(protease, length, upstream, downstream, max_linker=MAX_LINKER):
     """
     The text the Cleavage site card shows: the composed linker, what the
@@ -154,13 +174,21 @@ def server(input, output, session):
             return
         filepath = fileinfo[0]["datapath"]
         u_in = MDAnalysis.Universe(filepath)
-        chainids = list(set().union(*[set(i) for i in u_in.segments.chainIDs]))
-        chain_1 = input.sel_chain1()
-        chain_2 = input.sel_chain2()
+        chainids = sorted(set().union(*[set(i) for i in u_in.segments.chainIDs]))
+        if not chainids:
+            return
+        chain_1, chain_2 = usable_chains(chainids, input.sel_chain1(), input.sel_chain2())
         ui.update_select("sel_chain1", choices={i: "Chain {}".format(i) for i in chainids}, selected=chain_1)
         ui.update_select("sel_chain2", choices={i: "Chain {}".format(i) for i in chainids}, selected=chain_2)
         c1 = u_in.select_atoms("protein and chainID {}".format(chain_1))
         c2 = u_in.select_atoms("protein and chainID {}".format(chain_2))
+        if not len(c1.residues) or not len(c2.residues):
+            # still send the structure: a viewport with the protein in it and
+            # no usable selection is far easier to make sense of than a black one
+            with open(filepath, "rb") as fh:
+                b64 = base64.b64encode(fh.read()).decode("utf-8")
+            await session.send_custom_message("load_pdb", {"file_content": b64, "coords": []})
+            return
         c1_max, c1_min = max(c1.residues.resids), min(c1.residues.resids)
         c2_max, c2_min = max(c2.residues.resids), min(c2.residues.resids)
         ui.update_numeric("startres", min=int(c1_min), max=int(c1_max),

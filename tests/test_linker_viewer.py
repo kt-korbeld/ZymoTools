@@ -10,7 +10,8 @@ import pytest
 
 pytest.importorskip("shiny", reason="viewer tests need the viewer extra")
 
-from zymotools.apps.linker_viewer import PROTEASE_CHOICES, describe_linker  # noqa: E402
+from zymotools.apps.linker_viewer import (PROTEASE_CHOICES, describe_linker,  # noqa: E402
+                                          usable_chains)
 from zymotools.proteases import find_protease  # noqa: E402
 
 UPSTREAM = "AAAAKR"
@@ -68,3 +69,18 @@ def test_over_cap_junction_is_still_described():
     assert "over the 18 residue pyDisgro limit" in text
     assert "Linker (21 aa)" in text
     assert "Scar:           none" in text
+
+
+def test_usable_chains_falls_back_when_chain_a_is_absent():
+    """
+    The selects start on "A". 1TGS is chains Z and I, and pointing the
+    selection at an absent chain used to kill the upload effect outright.
+    """
+    assert usable_chains(["I", "Z"], "A", "A") == ("I", "Z")
+    # an existing selection is respected
+    assert usable_chains(["I", "Z"], "Z", "I") == ("Z", "I")
+    # one valid, one not
+    assert usable_chains(["I", "Z"], "Z", "A") == ("Z", "Z")
+    # single-chain and empty structures do not raise
+    assert usable_chains(["B"], "A", "A") == ("B", "B")
+    assert usable_chains([], "A", "A") == (None, None)
