@@ -1,0 +1,54 @@
+# Curated protease cleavage sites for fusion linkers.
+#
+# Sites are written in Schechter-Berger notation with the scissile bond marked:
+#   site: ENLYFQ|S      P6..P1 | P1'
+# Everything left of the bar stays on the upstream fragment after cleavage;
+# everything right of it starts the downstream one.
+#
+# p_prime_allowed lists, per P' position, the residues that still support
+# cleavage. It is what lets the linker designer work out that a domain which
+# natively begins with one of them needs no scar residue added in front of it.
+# Leave it out where only the canonical residue is known to work -- the code
+# then assumes exactly that residue, which is the conservative reading.
+#
+# linear: false marks an enzyme that reads a folded domain rather than a short
+# motif. Those cannot go in a linker and the designer refuses them.
+#
+# regex is used to find the site when scanning a construct for off-target
+# occurrences. Where an enzyme has broad, matrix-like specificity the regex is
+# a poor model of it; that is said so in the notes.
+#
+# PLACEHOLDER TABLE -- entries below are being replaced by a verified set.
+version: 1
+proteases:
+  - name: TEV
+    full_name: Tobacco etch virus NIa protease
+    aliases: [tev, acTEV, nia]
+    category: laboratory
+    linear: true
+    site: "ENLYFQ|S"
+    p_prime_allowed:
+      - GSAMCNQT
+    regex: "EN[LI]YFQ"
+    notes: >-
+      The default choice. P1' tolerates most residues except proline, with
+      G and S best and small residues including M well accepted, so a domain
+      starting with its native Met can often be released scarless.
+    reference: "Kapust et al. 2002, Biochem Biophys Res Commun 294:949"
+    confidence: high
+
+  - name: HRV-3C
+    full_name: Human rhinovirus 3C protease (PreScission)
+    aliases: [3c, prescission, hrv3c]
+    category: laboratory
+    linear: true
+    site: "LEVLFQ|GP"
+    p_prime_allowed:
+      - G
+      - P
+    regex: "LEVLFQ"
+    notes: >-
+      Active at 4 C, which suits a labile construct. Needs G at P1',
+      so a scarless junction is only possible for a domain that starts GP.
+    reference: "Cordingley et al. 1990, J Biol Chem 265:9062"
+    confidence: high

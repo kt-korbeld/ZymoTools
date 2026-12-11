@@ -11,6 +11,7 @@ Subcommands
     fuse                Fuse binder+target with linker
     view-hotspots       Launch the Shiny hotspot viewer.
     view-linker         Launch the Shiny linker viewer.
+    protease            Browse protease cleavage sites and scan sequences.
     patch-bindcraft     Implement a patch to BindCraft to add new termini loss
     run                 Run the whole pipeline: hotspots -> screen.
 """
@@ -432,15 +433,109 @@ def cmd_fuse(args):
         replace_term=args.replace_term, num_conf=args.num_conf, keep=args.keep,
         sidechains=not args.no_sidechains, seed=args.seed,
         gridstep=args.gridstep, padding=args.padding, rad=args.rad,
-        verbose=args.verbose, buffer=args.buffer)
+        verbose=args.verbose, buffer=args.buffer,
+        protease=args.protease, design_length=args.design_linker,
+        check_offtarget=not args.no_offtarget,
+        prefer_scarless=args.prefer_scarless)
     n_bridge = sum(1 for r in rows if r["bridgeable"])
     n_built = sum(1 for r in rows if r["output"])
     print("\n{}/{} designs can be bridged by a {} aa linker".format(
         n_bridge, len(rows), len(args.linker)))
     if not args.check_only:
         print("{}/{} constructs built".format(n_built, len(rows)))
+    # the two things worth seeing without opening the report: how many
+    # constructs lose nothing on cleavage, and any that would be cut twice
+    if args.protease:
+        scarless = sum(1 for r in rows if r.get("scar_nterm") == 0)
+        dirty = [r["design"] for r in rows if r.get("offtarget")]
+        print("{}/{} cleave to a scarless downstream N-terminus".format(scarless, len(rows)))
+        if dirty:
+            print("WARNING: {} site also occurs outside the linker in {} design(s): {}".format(
+                args.protease, len(dirty), ", ".join(dirty[:5])))
     print("  report: {}".format(report))
     return 0
+
+
+def cmd_protease(args):
+    """
+    Browse the curated protease-site table, and scan sequences for sites.
+    """
+    from .proteases import (design_linker, find_protease, load_proteases,
+                            scan_offtarget, scarless_prefix, search_proteases)
+    table = load_proteases(args.table)
+
+    def describe(protease, indent=""):
+        print("{}{:<14} {:<12} {}".format(
+            indent, protease.name, protease.site or "(not a linear motif)",
+            protease.full_name))
+
+    if args.protease_cmd == "list":
+        for protease in sorted(table.values(), key=lambda x: (x.category, x.name)):
+            if args.category and protease.category != args.category:
+                continue
+            if args.linear_only and not protease.linear:
+                continue
+            describe(protease)
+        return 0
+
+    if args.protease_cmd == "search":
+        hits = search_proteases(args.query, table)
+        if not hits:
+            print("nothing matching {!r}".format(args.query), file=sys.stderr)
+            return 1
+        for protease in hits:
+            describe(protease)
+        return 0
+
+    if args.protease_cmd == "show":
+        protease = find_protease(args.name, table)
+        print("{} -- {}".format(protease.name, protease.full_name))
+        print("  site           {}".format(protease.site or "(not a linear motif)"))
+        print("  category       {}".format(protease.category))
+        print("  in a linker    {}".format("yes" if protease.linear else
+                                           "NO: needs a folded domain"))
+        if protease.p_prime_side:
+            allowed = ["P{}' {}".format(i + 1, "".join(sorted(protease.allowed_at(i))))
+                       for i in range(len(protease.p_prime_side))]
+            print("  accepted       {}".format("; ".join(allowed)))
+        if protease.notes:
+            print("  notes          {}".format(protease.notes))
+        if protease.reference:
+            print("  reference      {}".format(protease.reference))
+        if protease.linear:
+            down = args.downstream or ""
+            free = scarless_prefix(protease, down) if down else 0
+            linker, info = design_linker(protease, args.length, downstream_seq=down)
+            print("\n  {} aa linker   {}".format(args.length, linker))
+            if down:
+                print("  cleaves to     ...{} + {}{}".format(
+                    protease.p_side, info["added_p_prime"], down[:10]))
+                print("  scar           {} residue(s) before the downstream domain".format(
+                    len(info["added_p_prime"])))
+                if free:
+                    print("  note           its own {} satisfies P', so no scar is added".format(
+                        down[:free]))
+        return 0
+
+    if args.protease_cmd == "scan":
+        if args.seq:
+            sequence = args.seq.strip().upper()
+        elif args.struc:
+            from .structure import read_chain_sequence
+            sequence = read_chain_sequence(str(args.struc), chain=args.chain)
+        else:
+            print("give --seq or --struc", file=sys.stderr)
+            return 2
+        chosen = [find_protease(args.protease, table)] if args.protease else \
+                 [p for p in table.values() if p.linear and p.site]
+        hits = scan_offtarget(sequence, proteases=chosen)
+        if not hits:
+            print("no sites found in {} residues".format(len(sequence)))
+            return 0
+        for name, pos, text in hits:
+            print("{:<14} {:>5}  {}".format(name, pos + 1, text))
+        return 0
+    return 2
 
 
 def cmd_linker(args):
@@ -786,6 +881,47 @@ def add_fuse_args(p):
                    help="Clearance from protein atoms a linker path needs (default: 3).")
     p.add_argument("--verbose", action="store_true",
                    help="Report both junction distances and pyDisgro progress.")
+    p.add_argument("--protease", type=str, default=None,
+                   help="Protease whose site the linker carries, by name or alias "
+                        "(e.g. TEV, 3C). Reports what the construct cleaves into and "
+                        "checks the site does not occur elsewhere. See 'zymotools protease list'.")
+    p.add_argument("--design-linker", type=int, default=None, metavar="N",
+                   help="Compose an N-residue linker around --protease instead of using "
+                        "--linker. The site is placed at the downstream end, so a domain "
+                        "whose own first residue is accepted at P' is left scarless.")
+    p.add_argument("--prefer-scarless", action="store_true",
+                   help="With --order auto and --protease, pick the orientation that "
+                        "releases the downstream domain with no added residues, even if "
+                        "the other has more linker slack.")
+    p.add_argument("--no-offtarget", action="store_true",
+                   help="Skip the check for the protease site occurring outside the linker.")
+
+def add_protease_args(p):
+    sub = p.add_subparsers(dest="protease_cmd", required=True)
+    lst = sub.add_parser("list", help="List the curated protease sites.")
+    lst.add_argument("--category", choices=["laboratory", "endogenous"], default=None,
+                     help="Only show one category.")
+    lst.add_argument("--linear-only", action="store_true",
+                     help="Only sites that fit in a linker.")
+    show = sub.add_parser("show", help="Full entry for one protease.")
+    show.add_argument("name", help="Name or alias, e.g. TEV.")
+    show.add_argument("--downstream", type=str, default=None, metavar="SEQ",
+                      help="Sequence of the domain that follows the linker. Reports "
+                           "whether its own N-terminus satisfies the P' side, i.e. "
+                           "whether a scarless junction is possible.")
+    show.add_argument("--length", type=int, default=15,
+                      help="Linker length to compose for the example (default: 15).")
+    find = sub.add_parser("search", help="Search names, sites and notes.")
+    find.add_argument("query", help="Free text, e.g. 'tumour' or 'LEVLFQ'.")
+    scan = sub.add_parser("scan", help="Find protease sites in a sequence or structure.")
+    scan.add_argument("--seq", type=str, default=None, help="A protein sequence.")
+    scan.add_argument("--struc", type=Path, default=None, help="A structure to read a chain from.")
+    scan.add_argument("--chain", type=str, default="A", help="Chain to read (default: A).")
+    scan.add_argument("--protease", type=str, default=None,
+                      help="Only scan for this one (default: every linear site in the table).")
+    for parser in (lst, show, find, scan):
+        parser.add_argument("--table", type=Path, default=None,
+                            help="Use a different protease table (YAML) instead of the shipped one.")
 
 def add_shiny_args(p):
     p.add_argument("--host", default="127.0.0.1",
@@ -856,6 +992,11 @@ def build_parser():
     p = sub.add_parser("view-linker", help="Launch the Shiny linker viewer.")
     add_shiny_args(p)
     p.set_defaults(func=cmd_view_linker)
+
+    # curated protease cleavage sites for the fusion linker
+    p = sub.add_parser("protease", help="Browse protease sites and scan sequences for them.")
+    add_protease_args(p)
+    p.set_defaults(func=cmd_protease)
 
     # apply the target-binder termini distance loss feature to a BindCraft install
     p = sub.add_parser("patch-bindcraft",

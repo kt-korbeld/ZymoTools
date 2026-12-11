@@ -27,8 +27,11 @@ import math
 from pathlib import Path
 
 from .linker import residues_for_length
+from .proteases import (cleavage_outcome, design_linker, find_protease,
+                        scan_offtarget)
 from .structure import (load_atom_records, read_pdb_records,
-                        records_to_pdb_lines, records_to_universe)
+                        records_to_pdb_lines, records_to_sequence,
+                        records_to_universe)
 
 
 # default linker: flexible GS linker + TEV-cleavable motif
@@ -41,7 +44,9 @@ FUSED_CHAIN = "A"
 # so the reason a design did not make it is in the same table as the ones that did.
 REPORT_FIELDS = ["design", "binder_chain", "target_chain", "binder_len",
                  "order", "junction", "distance", "min_linker_aa", "linker_aa",
-                 "bridgeable", "output", "note"]
+                 "linker", "linker_built", "bridgeable",
+                 "protease", "scar_nterm", "cleaved_nterm", "offtarget",
+                 "output", "note"]
 
 
 def pick_chains(records, binder_chain=None, target_chain=None):
@@ -270,14 +275,26 @@ def build_linker_conformation(pdb_lines, start, end, linker, chain=FUSED_CHAIN,
 
 
 def fuse_design(path, outdir, linker="X", order="binder-target", report_fields=REPORT_FIELDS,
-                max_linker=MAX_LINKER, binder_chain=None, target_chain=None, 
+                max_linker=MAX_LINKER, binder_chain=None, target_chain=None,
                 check_only=False, opt_term=False, replace_term=False,
                 num_conf=5000, keep=1, sidechains=True, seed=None,
-                gridstep=1, padding=4, rad=3, verbose=False, buffer=5):
+                gridstep=1, padding=4, rad=3, verbose=False, buffer=5,
+                protease=None, design_length=None, check_offtarget=True,
+                prefer_scarless=False):
     """
     Fuse one design. Returns a report row, rows are based on REPORT_FIELDS.
     A design that the linker cannot bridge is reported and skipped, not built.
+
+    ``protease`` (a name or a Protease) makes the construct cleavable. With
+    ``design_length`` the linker is composed per orientation rather than taken
+    from ``linker``: the site goes at the downstream end, so that where the
+    downstream domain's own first residues are accepted at P', they serve as the
+    P' side and no scar is added. That depends on which domain ends up
+    downstream, which is why it is decided inside the orientation loop and not
+    once up front.
     """
+    if protease is not None and not hasattr(protease, "site"):
+        protease = find_protease(protease)
     # raise error if max linker length is exceeded
     if len(linker) > max_linker:
         raise ValueError("Disgro can only handle linkers up to 18 residues."
@@ -304,51 +321,113 @@ def fuse_design(path, outdir, linker="X", order="binder-target", report_fields=R
     # if order == 'auto', check best order of binder-target. 
     orders = ["binder-target", "target-binder"] if order == "auto" else [order]
     measured = []
+    # why candidate junctions were discarded, reported when none survive
+    rejected = []
     for candidate in orders:
         # find residues to act as anchor of linker
         anchorlist = junction_for_order(records, candidate, binder, target, opt_term=(opt_term or replace_term))
         measured_temp = []
         for c1, r1, s1, c2, r2, s2 in anchorlist:
-            # if replace_term is set, the flexible termini are replaced by the linker 
-            if replace_term:
-                linker_out = linker
+            # the sequence the linker runs into. s2 is rebuilt as part of the
+            # linker but is still the start of the downstream domain, so it is
+            # what the P' side of a site would land on first.
+            downstream = s2 + records_to_sequence(records, c2, first=r2)
+            # with a protease and a target length, compose the linker here:
+            # whether the site needs its P' residues spelled out depends on
+            # this orientation's downstream sequence
+            if protease is not None and design_length:
+                try:
+                    linker_here, _ = design_linker(protease, design_length,
+                                                   downstream_seq=downstream)
+                except ValueError as exc:
+                    # the site does not fit this orientation; another one may
+                    # still work, so record why and carry on
+                    rejected.append(str(exc))
+                    continue
             else:
-                linker_out = s1+linker+s2
+                linker_here = linker
+            # if replace_term is set, the flexible termini are replaced by the linker
+            if replace_term:
+                linker_out = linker_here
+            else:
+                linker_out = s1+linker_here+s2
             # cap to max disgro linker length
             if len(linker_out) > max_linker:
+                rejected.append("linker(+termini) is {} aa, over the {} aa pyDisgro limit"
+                                .format(len(linker_out), max_linker))
                 continue
             # calculate distance between linkers
-            print(c1, r1, c2, r2)
+            if verbose:
+                print("    junction {}{} -> {}{}".format(c1, r1, c2, r2))
             distance = solvent_distance(u_in, c1, r1, c2, r2, gridstep=gridstep, padding=padding, rad=rad)
             # calculate required nr of residues of linker
             min_aa, min_aa_buf = residues_for_length(distance, buffer=buffer)
-            measured.append((candidate, c1, r1, c2, r2, linker_out, distance, min_aa_buf))
+            # how many residues the downstream domain gains on cleavage in this
+            # orientation. None when no protease was asked for.
+            scar = None
+            if protease is not None:
+                scar = cleavage_outcome(
+                    protease, linker_out,
+                    records_to_sequence(records, c1, last=r1),
+                    records_to_sequence(records, c2, first=r2))["scar_downstream"]
+            measured.append((candidate, c1, r1, c2, r2, linker_out, distance,
+                             min_aa_buf, scar))
             # if verbose, print if path is impossible
             if verbose:
                 print("    {:<14} {}{} -> {}{}: {} Å".format(candidate, c1, r1, c2, r2,
                     "unreachable" if distance is None or not math.isfinite(distance)
                     else round(distance, 1)))
 
-    # rank by ratio of linker res / distance needed
+    # rank by ratio of linker res / distance needed. With --prefer-scarless a
+    # junction that releases the downstream domain with no extra residues wins
+    # over one with more slack: the two orientations of the same design often
+    # differ there, and the scar is permanent while slack only has to suffice.
     def rank(item, verbose=verbose):
-        link = len(item[-3])
-        needed = item[-1]
+        link = len(item[5])
+        needed = item[7]
+        scar = item[8]
         if not math.isfinite(link) or not math.isfinite(needed):
-            return False, 0
+            return (False, False, 0)
+        ratio = link / needed if needed else 0
         if verbose:
-            print(item[0:5], 'linker length:', link, 'needed:', needed, 'ratio:', link/needed)
-        return (needed is None, link/needed if needed is not None else 0)
+            print(item[0:5], 'linker length:', link, 'needed:', needed,
+                  'ratio:', ratio, 'scar:', scar)
+        scarless = bool(prefer_scarless and scar == 0)
+        return (True, scarless, ratio)
 
+    # every candidate junction was discarded before it could be measured
+    if not measured:
+        row["note"] = rejected[0] if rejected else "no usable junction"
+        return row
     # get best linker position, extract data
     best = sorted(measured, key=rank, reverse=True)[0]
     c1, r1, c2, r2 = best[1:5]
-    linker_full, distance, needed = best[5:]
+    linker_full, distance, needed = best[5:8]
     # save data in row
     row["order"] = best[0] 
     row["junction"] = "{}{}->{}{}".format(*best[1:5])
     row["distance"] = None if not math.isfinite(distance) else round(distance, 1)
     row["min_linker_aa"] = needed
     row["linker_built"] = linker_full
+    row["linker_aa"] = len(linker_full)
+
+    # what the construct cleaves into, and whether the site is unique in it
+    if protease is not None:
+        row["protease"] = protease.name
+        up_seq = records_to_sequence(records, c1, last=r1)
+        down_seq = records_to_sequence(records, c2, first=r2)
+        outcome = cleavage_outcome(protease, linker_full, up_seq, down_seq)
+        if not outcome["cleaves"]:
+            row["note"] = "linker carries no {} site".format(protease.name)
+        else:
+            row["scar_nterm"] = outcome["scar_downstream"]
+            row["cleaved_nterm"] = outcome["downstream_nterm"]
+        if check_offtarget:
+            construct = up_seq + linker_full + down_seq
+            hits = scan_offtarget(construct, proteases=[protease],
+                                  exclude_span=outcome["span"])
+            row["offtarget"] = ";".join(
+                "{}@{}".format(text, pos + 1) for _, pos, text in hits)
 
     if needed is None:
         row["note"] = "no solvent path between the termini"
