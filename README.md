@@ -204,10 +204,20 @@ committing to anything:
 zymotools protease scan --struc target.pdb --chain A
 ```
 
+Some sites need nothing at P' at all: factor Xa and enterokinase cut straight after their
+recognition sequence, so they are scarless whatever follows -- unless the next residue is one that
+blocks them (Pro for enterokinase, Pro or Arg for factor Xa). That is reported too, in the
+`cleavage_block` column, because a construct the protease cannot cut is worse than one that cleaves
+with a scar.
+
 Sites that are not a short linear motif are in the table but marked, and the linker designer refuses
 them: SUMO protease reads the folded SUMO domain rather than a sequence, so it cannot be encoded in
-15 residues however convenient its scarless cleavage is. A site that is not in the table can be
-passed as a sequence to `--linker` as before, or added to a copy of the table given with `--table`.
+15 residues however convenient its scarless cleavage is.
+
+The table is deliberately small -- TEV, TVMV, HRV-3C, thrombin, factor Xa, enterokinase, furin and
+SUMO -- because each entry is checked against primary literature or supplier documentation and
+carries its reference. A site that is not in it can be passed as a sequence to `--linker` as before,
+or added to a copy of the table and supplied with `--table`.
 
 **6. Fuse designs into the final constructs**
 

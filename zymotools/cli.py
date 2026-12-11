@@ -450,9 +450,15 @@ def cmd_fuse(args):
     # the two things worth seeing without opening the report: how many
     # constructs lose nothing on cleavage, and any that would be cut twice
     if args.protease:
-        scarless = sum(1 for r in rows if r.get("scar_nterm") == 0)
+        # a construct the protease cannot cut is not a scarless one
+        scarless = sum(1 for r in rows if r.get("scar_nterm") == 0
+                       and not r.get("cleavage_block"))
         dirty = [r["design"] for r in rows if r.get("offtarget")]
         print("{}/{} cleave to a scarless downstream N-terminus".format(scarless, len(rows)))
+        blocked = [r["design"] for r in rows if r.get("cleavage_block")]
+        if blocked:
+            print("WARNING: P1' residue blocks {} cleavage in {} design(s): {}".format(
+                args.protease, len(blocked), ", ".join(blocked[:5])))
         if dirty:
             print("WARNING: {} site also occurs outside the linker in {} design(s): {}".format(
                 args.protease, len(dirty), ", ".join(dirty[:5])))
@@ -519,6 +525,9 @@ def cmd_protease(args):
                 if free:
                     print("  note           its own {} satisfies P', so no scar is added".format(
                         down[:free]))
+                if info["blocked_by"]:
+                    print("  WARNING        {} at P1' blocks cleavage by {}".format(
+                        info["blocked_by"], protease.name))
         return 0
 
     if args.protease_cmd == "scan":

@@ -45,7 +45,8 @@ FUSED_CHAIN = "A"
 REPORT_FIELDS = ["design", "binder_chain", "target_chain", "binder_len",
                  "order", "junction", "distance", "min_linker_aa", "linker_aa",
                  "linker", "linker_built", "bridgeable",
-                 "protease", "scar_nterm", "cleaved_nterm", "offtarget",
+                 "protease", "scar_nterm", "cleaved_nterm", "cleavage_block",
+                 "offtarget",
                  "output", "note"]
 
 
@@ -422,6 +423,10 @@ def fuse_design(path, outdir, linker="X", order="binder-target", report_fields=R
         else:
             row["scar_nterm"] = outcome["scar_downstream"]
             row["cleaved_nterm"] = outcome["downstream_nterm"]
+        # a residue that stops the enzyme cutting at all. Its own column: the
+        # note carries the reason a design was not built, which is a different
+        # question and would overwrite this one.
+        row["cleavage_block"] = protease.blocked_by(down_seq) or ""
         if check_offtarget:
             construct = up_seq + linker_full + down_seq
             hits = scan_offtarget(construct, proteases=[protease],

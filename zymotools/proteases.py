@@ -67,7 +67,15 @@ class Protease(object):
         self.site = data.get("site", "")
         self.p_side, self.p_prime_side = split_site(self.site) if self.site else ("", "")
         self.p_prime_allowed = [set(s) for s in data.get("p_prime_allowed", [])]
+        # residues that BLOCK cleavage at P1' even though the site itself needs
+        # nothing there. Factor Xa and enterokinase cut straight after their
+        # recognition sequence -- scarless by construction -- but not if the
+        # next residue is one of these.
+        self.p_prime_excluded = set(data.get("p_prime_excluded", ""))
         self.regex = data.get("regex") or None
+        # a deliberately looser pattern for off-target scanning, where missing
+        # a real site costs more than reporting a doubtful one
+        self.regex_scan = data.get("regex_scan") or None
         self.notes = data.get("notes", "")
         self.reference = data.get("reference", "")
         self.confidence = data.get("confidence", "")
@@ -87,13 +95,30 @@ class Protease(object):
             return {self.p_prime_side[index]}
         return set()
 
-    def pattern(self):
+    def pattern(self, scan=False):
         """
-        Compiled regex used to find the site in a sequence. The table may give
-        a deliberately loose or tight pattern; without one the literal site is
-        used, scissile bond removed.
+        Compiled regex used to find the site in a sequence. With ``scan`` the
+        looser off-target pattern is preferred where the table gives one.
+        Without any regex the literal site is used, scissile bond removed.
         """
+        if scan and self.regex_scan:
+            return re.compile(self.regex_scan)
         return re.compile(self.regex if self.regex else self.site.replace("|", ""))
+
+    def blocked_by(self, downstream_seq):
+        """
+        The residue that would stop this protease cutting at the junction, or
+        None. Only the P1' exclusions are checked: the positive requirements
+        are handled by the linker composition.
+        """
+        if not downstream_seq or not self.p_prime_excluded:
+            return None
+        # the residue landing at P1' is the first one the site does not supply
+        index = len(self.p_prime_side)
+        if index >= len(downstream_seq):
+            return None
+        residue = downstream_seq[index] if self.p_prime_side else downstream_seq[0]
+        return residue if residue in self.p_prime_excluded else None
 
 
 def split_site(site):
@@ -271,7 +296,8 @@ def design_linker(protease, total_length, downstream_seq="", scarless=True):
     linker = spacer(pad) + site_residues
     info = {"protease": protease.name, "site": protease.site,
             "scarless_prefix": free, "added_p_prime": added_prime,
-            "spacer": spacer(pad), "length": len(linker)}
+            "spacer": spacer(pad), "length": len(linker),
+            "blocked_by": protease.blocked_by(downstream_seq)}
     return linker, info
 
 
@@ -291,7 +317,7 @@ def scan_offtarget(sequence, table=None, proteases=None, exclude_span=None):
     for protease in chosen:
         if not protease.site:
             continue
-        for match in protease.pattern().finditer(sequence):
+        for match in protease.pattern(scan=True).finditer(sequence):
             if exclude_span and not (match.end() <= exclude_span[0]
                                      or match.start() >= exclude_span[1]):
                 continue

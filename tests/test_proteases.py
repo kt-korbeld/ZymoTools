@@ -51,6 +51,10 @@ def test_table_entries_are_well_formed(table):
         # a P' position may not claim residues outside the alphabet
         for index in range(len(protease.p_prime_side)):
             assert protease.allowed_at(index) <= set("ACDEFGHIKLMNPQRSTVWY")
+        # a site goes into a gene, so it may only contain real amino acids:
+        # a consensus placeholder like the X of RXKR would be built literally
+        assert set(protease.site.replace("|", "")) <= set("ACDEFGHIKLMNPQRSTVWY"), \
+            "{} site has a non-amino-acid character".format(protease.name)
         # the regex has to match the site it describes
         assert protease.pattern().search(protease.site.replace("|", "")), \
             "{} regex does not match its own site".format(protease.name)
