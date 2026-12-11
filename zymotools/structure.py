@@ -286,18 +286,39 @@ def read_ca_coords(path, chain="A"):
         residues[rec["resnum"]] = rec["resname"]
     return coords, residues
 
+THREE_TO_ONE = {"ALA":"A", "ARG":"R", "ASN":"N", "ASP":"D", "CYS":"C",
+                "GLN":"Q", "GLU":"E", "GLY":"G", "HIS":"H", "ILE":"I",
+                "LEU":"L", "LYS":"K", "MET":"M", "PHE":"F", "PRO":"P",
+                "SER":"S", "THR":"T", "TRP":"W", "TYR":"Y", "VAL":"V",}
+
+
 def read_chain_sequence(path, chain="A"):
     """
     One-letter sequence of specified chain in mmcif, based on the CA atoms.
     MPNN reports the whole complex, so sequence from output cif is used
     """
-    three_to_one = {"ALA":"A", "ARG":"R", "ASN":"N", "ASP":"D", "CYS":"C", 
-                    "GLN":"Q", "GLU":"E", "GLY":"G", "HIS":"H", "ILE":"I", 
-                    "LEU":"L", "LYS":"K", "MET":"M", "PHE":"F", "PRO":"P",
-                    "SER":"S", "THR":"T", "TRP":"W", "TYR":"Y", "VAL":"V",}
     coords, residues = read_ca_coords(path, chain=chain)
     # Anything unknown becomes X
-    return "".join(three_to_one.get(name, "X") for _, name in sorted(residues.items()))
+    return "".join(THREE_TO_ONE.get(name, "X") for _, name in sorted(residues.items()))
+
+
+def records_to_sequence(records, chain, first=None, last=None):
+    """
+    One-letter sequence of one chain straight from atom records, optionally
+    restricted to residues between ``first`` and ``last`` inclusive. Used where
+    the records are already in hand and re-reading the file would be wasteful,
+    e.g. working out what a construct looks like either side of a cleavage site.
+    """
+    residues = {}
+    for rec in records:
+        if rec["chain"] != chain:
+            continue
+        if first is not None and rec["resnum"] < first:
+            continue
+        if last is not None and rec["resnum"] > last:
+            continue
+        residues.setdefault(rec["resnum"], rec["resname"])
+    return "".join(THREE_TO_ONE.get(residues[num], "X") for num in sorted(residues))
 
 
 def kabsch_rmsd(coords_a, coords_b):
