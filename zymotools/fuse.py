@@ -164,7 +164,9 @@ def junction_for_order(records, order, binder, target, opt_term=False, smooth_ds
         dssp_first = confident_dssp(dssp_first)
         dssp_second = confident_dssp(dssp_second)
     # calculate how many of the N and C termini should be included
-    nflex_cterm = count_flexterm(dssp_first) # reverse [::-1]
+    # dssp_first belongs to the segment that ends at the junction, so the coil
+    # run that matters is the one at its C-terminus: count it from the far end.
+    nflex_cterm = count_flexterm(dssp_first[::-1])
     nflex_nterm = count_flexterm(dssp_second)
     # save every possible permutation
     list_out = []
