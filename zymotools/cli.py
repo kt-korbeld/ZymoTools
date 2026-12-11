@@ -424,8 +424,12 @@ def cmd_fuse(args):
         print("No structures found in {}".format(args.struc), file=sys.stderr)
         return 2
     outdir = args.outdir or Path(args.struc).parent / "fused"
-    print("Fusing {} design(s) with a {} aa linker ({})".format(
-        len(designs), len(args.linker), args.linker))
+    if args.design_linker:
+        print("Fusing {} design(s) with a composed {} aa linker carrying a {} site".format(
+            len(designs), args.design_linker, args.protease))
+    else:
+        print("Fusing {} design(s) with a {} aa linker ({})".format(
+            len(designs), len(args.linker), args.linker))
     rows, report = fuse_designs(
         designs, outdir, linker=args.linker, order=args.order,
         binder_chain=args.binder_chain, target_chain=args.target_chain,
@@ -440,7 +444,7 @@ def cmd_fuse(args):
     n_bridge = sum(1 for r in rows if r["bridgeable"])
     n_built = sum(1 for r in rows if r["output"])
     print("\n{}/{} designs can be bridged by a {} aa linker".format(
-        n_bridge, len(rows), len(args.linker)))
+        n_bridge, len(rows), args.design_linker or len(args.linker)))
     if not args.check_only:
         print("{}/{} constructs built".format(n_built, len(rows)))
     # the two things worth seeing without opening the report: how many
