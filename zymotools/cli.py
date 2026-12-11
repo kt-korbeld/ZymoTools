@@ -44,8 +44,8 @@ def find_wrapper_executable():
     This is used in the resubmission pipeline, where the correct venv might not be present.
     """
     repo_root = Path(__file__).resolve().parent.parent
-    wrapper_path = repo_root / "zymotools.py"
-    # if pipeline.py is excecuted, this file should exist at repo root
+    wrapper_path = repo_root / "run_zymotools.py"
+    # if run from an uninstalled checkout, this file should exist at repo root
     if wrapper_path.is_file():
         return [sys.executable, str(wrapper_path)]
     # if installed through pip as zymotools cli tool, use that
@@ -544,14 +544,14 @@ def cmd_run(args):
     print("\n=== Hotspots generated. Pausing for curation. ===")
     print("Next steps:")
     print("  1. Inspect/curate patches:")
-    print("       python pipeline.py view-hotspots")
+    print("       zymotools view-hotspots")
     print("     (load the PDB and {})".format(state.get("patch_csv")))
     print("  2. Start the SLURM screen on your chosen list:")
-    print("       python pipeline.py screen {} --inputs {} \\".format(
+    print("       zymotools screen {} --inputs {} \\".format(
         args.pipeline, inputs_txt))
     print("           --{} <environment>".format(env_flag))
     print("  3. Track progress without submitting:")
-    print("       python pipeline.py status --outdir {}".format(state.path.parent))
+    print("       zymotools status --outdir {}".format(state.path.parent))
     return 0
 
 

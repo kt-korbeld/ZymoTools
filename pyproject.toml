@@ -39,7 +39,7 @@ include = ["zymotools*"]
 
 [tool.setuptools.package-data]
 # the bindcraft-patching command ships its diff as data, not code.
-binder_pipeline = ["patches/*.patch"]
+zymotools = ["patches/*.patch"]
 
 [tool.setuptools.dynamic]
 version = { attr = "zymotools.__version__" }
