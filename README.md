@@ -6,8 +6,8 @@ sizes a fusion linker for the designs you keep, and finally fuses the designs wi
 
 ```
 structure ─► hotspots  ─►  screen  ─► linker ─► fuse
-                 │                      │
-           view-hotspots           view-linker
+                 │                      │          │
+           view-hotspots           view-linker  protease
 ```
 These steps are integrated in the following command-line tools:
 
@@ -20,6 +20,7 @@ linker             Shortest-solvent-path fusion-linker length between two residu
 fuse               Fuse directory of binder-target structures into one chain and construct linker
 view-hotspots      Run local Shiny app to inspect patches and export a curated CSV.
 view-linker        Run local Shiny app for interactively visualizing the shortest linker length.
+protease           Browse protease cleavage sites, and scan a sequence or structure for them.
 patch-bindcraft    Implement a patch to BindCraft to add new termini loss
 run                Run the whole pipeline: hotspots, pause for curation (default) or `--auto` continue into screen.
 ```
@@ -42,6 +43,7 @@ especially the `rfd3-job` and `screen` commands can be run without most of the d
 hotspots      numpy, pandas, pyyaml, Biopython, MDAnalysis
 rfd3-job      numpy, pyyaml
 screen        numpy, pyyaml
+protease      pyyaml
 linker        numpy, scipy, MDAnalysis
 fuse          numpy, scipy, MDanalysis, pyDisgro
 view-hotspots numpy, MDAnalysis, Shiny
@@ -152,7 +154,72 @@ zymotools linker --struc design.pdb --chain-start A --start 108 --chain-end   B 
 Reports the shortest path around the protein and the minimum linker length in residues.
 To visually inspect how this shortest path looks, a shiny 
 
-**5. Fuse designs into the final constructs**
+**5. Choose a protease cleavage site (optional)**
+
+A zymogen is only useful if the binder can be taken off again, so the linker almost always has to
+carry a protease site. The default linker already does (`GGGSGGGSENLYFQS` ends in a TEV site), but
+which site to use, and where to put it, is worth a moment's thought because **cleavage splits the
+site itself**. Everything on the P side stays on the upstream segment; the P' side becomes the first
+residues of the downstream one. If the downstream segment is the enzyme, those are extra residues on
+an N-terminus that was designed without them.
+
+The curated table of sites is browsable:
+```bash
+zymotools protease list
+zymotools protease show TEV --downstream MSKVLIVGAGPAGL
+```
+`--downstream` is the sequence of whatever follows the linker, and it is what makes the answer
+useful. TEV accepts most residues at P1', methionine among them, so a domain that natively starts
+with Met already satisfies the site: put `ENLYFQ` at the very end of the linker and the construct
+cleaves to a **native N-terminus with no scar at all**. `show` reports whether that is possible for
+the sequence given, and composes the linker either way:
+
+```
+  15 aa linker   GGGSGGGSGENLYFQ
+  cleaves to     ...ENLYFQ + MSKVLIVGAG
+  scar           0 residue(s) before the downstream domain
+  note           its own M satisfies P', so no scar is added
+```
+
+Whether that works depends on which segment ends up downstream, so it is a property of the
+orientation, not of the design. `fuse` therefore takes the protease too:
+
+```bash
+zymotools fuse --struc runs/struc_1/accepted/ --outdir runs/struc_1/fused \
+    --protease TEV --design-linker 15 --order auto --prefer-scarless
+```
+`--design-linker N` composes an N-residue linker around the site instead of using `--linker`,
+deciding per orientation whether the P' residues have to be spelled out. `--prefer-scarless` then
+picks the orientation that releases the downstream domain cleanly, where the default ranking would
+just take whichever junction has the most linker slack. The report gains `protease`, `scar_nterm`
+(residues added to the downstream N-terminus), `cleaved_nterm` (what it actually starts with) and
+`offtarget`.
+
+That last column is the other reason to name the protease: a site that also occurs **inside** the
+target or the binder gets cut as well, and the construct falls apart in a way no amount of linker
+design will fix. `fuse` checks the whole construct, and a sequence can be checked on its own before
+committing to anything:
+
+```bash
+zymotools protease scan --struc target.pdb --chain A
+```
+
+Some sites need nothing at P' at all: factor Xa and enterokinase cut straight after their
+recognition sequence, so they are scarless whatever follows -- unless the next residue is one that
+blocks them (Pro for enterokinase, Pro or Arg for factor Xa). That is reported too, in the
+`cleavage_block` column, because a construct the protease cannot cut is worse than one that cleaves
+with a scar.
+
+Sites that are not a short linear motif are in the table but marked, and the linker designer refuses
+them: SUMO protease reads the folded SUMO domain rather than a sequence, so it cannot be encoded in
+15 residues however convenient its scarless cleavage is.
+
+The table is deliberately small -- TEV, TVMV, HRV-3C, thrombin, factor Xa, enterokinase, furin and
+SUMO -- because each entry is checked against primary literature or supplier documentation and
+carries its reference. A site that is not in it can be passed as a sequence to `--linker` as before,
+or added to a copy of the table and supplied with `--table`.
+
+**6. Fuse designs into the final constructs**
 
 This final step filters the output structures for those where the separate binder and target chains 
 can be combined into a single-chain construct with a flexible linker: the C-terminus of one segment, 

@@ -1,0 +1,187 @@
+# Curated protease cleavage sites for fusion linkers.
+#
+# Sites are written in Schechter-Berger notation with the scissile bond marked:
+#   site: ENLYFQ|S      P6..P1 | P1'
+# Everything left of the bar stays on the upstream fragment after cleavage;
+# everything right of it becomes the first residues of the downstream one.
+#
+# p_prime_allowed lists, per P' position, the residues that still support
+# cleavage. It is what lets the linker designer work out that a domain which
+# natively begins with one of them needs no scar residue added in front of it.
+# Leave it out where only the canonical residue is known to work -- the code
+# then assumes exactly that residue, which is the conservative reading.
+#
+# p_prime_excluded is the opposite case: enzymes that cut straight after their
+# recognition sequence and so leave nothing behind, except that certain
+# residues at P1' stop them cutting at all.
+#
+# linear: false marks an enzyme that reads a folded domain rather than a short
+# motif. Those cannot go in a linker and the designer refuses them.
+#
+# regex finds the site; regex_scan, where given, is a deliberately looser
+# pattern used only to scan a construct for off-target sites, where missing a
+# real one costs more than reporting a doubtful one.
+#
+# This table is small on purpose: every entry has been checked against primary
+# literature or supplier documentation. A site that is not here can be passed
+# to fuse --linker as a plain sequence, or added to a copy of this file and
+# supplied with --table.
+version: 1
+proteases:
+
+  - name: TEV
+    full_name: Tobacco etch virus NIa protease
+    aliases: [tev, actev, nia]
+    category: laboratory
+    linear: true
+    site: "ENLYFQ|S"
+    # P1' takes nearly anything but proline; G and S are best, and the small
+    # residues A, M, C are well tolerated, which is what makes a native Met
+    # N-terminus usable as P1'.
+    p_prime_allowed:
+      - GSAMCNQT
+    regex: "EN[LI]YFQ"
+    # the real consensus is looser than the canonical site, and TEV has been
+    # caught cleaving non-canonical sites in recombinant human proteins, so
+    # scan for the general form rather than the canonical one
+    regex_scan: "E..Y.Q"
+    notes: >-
+      The default choice: cheap, specific, active at 4 C and self-expressible.
+      Because P1' is so tolerant, a downstream domain that starts with its own
+      Met can be released with no scar at all. Specificity is not purely
+      sequence-based: a site next to ordered structure can cleave poorly, so
+      keep it in the flexible part of the linker.
+    reference: >-
+      Kapust et al. 2002, Biochem Biophys Res Commun 294:949 (P1' specificity);
+      Tozser et al. 2005, FEBS J 272:514; doi:10.1016/j.pep.2024.102486
+      (unexpected cleavage of non-canonical sites)
+    confidence: high
+
+  - name: TVMV
+    full_name: Tobacco vein mottling virus NIa protease
+    aliases: [tvmv]
+    category: laboratory
+    linear: true
+    site: "ETVRFQ|S"
+    p_prime_allowed:
+      - GSAMCNQT
+    regex: "ETVRFQ"
+    notes: >-
+      Same family and same architecture as TEV but a different site, so the two
+      can be used orthogonally in one construct. Useful when a TEV site already
+      occurs in the target and cannot be removed.
+    reference: "Tozser et al. 2005, FEBS J 272:514, doi:10.1111/j.1742-4658.2004.04493.x"
+    confidence: high
+
+  - name: HRV-3C
+    full_name: Human rhinovirus 3C protease (PreScission)
+    aliases: [3c, hrv3c, prescission]
+    category: laboratory
+    linear: true
+    site: "LEVLFQ|GP"
+    # G at P1' is required and P at P2' is part of the canonical site
+    p_prime_allowed:
+      - G
+      - P
+    regex: "LEVLFQ"
+    notes: >-
+      Works well at 4 C, which suits a labile construct, and is usually sold
+      GST-tagged so it can be removed afterwards. It leaves a Gly-Pro, so a
+      scarless junction needs a domain that natively starts GP -- rare. More
+      detergent-sensitive than thrombin, factor Xa or enterokinase.
+    reference: >-
+      Cordingley et al. 1990, J Biol Chem 265:9062; supplier documentation
+      (MilliporeSigma, cleavage enzymes for fusion protein purification)
+    confidence: high
+
+  - name: thrombin
+    full_name: Bovine alpha-thrombin
+    aliases: [thrombin, factor-IIa]
+    category: laboratory
+    linear: true
+    site: "LVPR|GS"
+    p_prime_allowed:
+      - G
+      - S
+    regex: "LVPR"
+    notes: >-
+      The classic tag-removal protease and the most robust of the common ones
+      to detergents. Leaves a Gly-Ser, and is the least specific of the set:
+      secondary cleavage at other basic sites is well documented, so scan the
+      construct before relying on it.
+    reference: >-
+      Supplier documentation (MilliporeSigma, cleavage enzymes for fusion
+      protein purification); Mohammed et al. 2011, Protein Expr Purif 80:110
+    confidence: high
+
+  - name: factor-Xa
+    full_name: Coagulation factor Xa
+    aliases: [xa, fxa, factorxa]
+    category: laboratory
+    linear: true
+    # cuts immediately after the Arg: nothing is added downstream at all
+    site: "IEGR|"
+    p_prime_excluded: "PR"
+    regex: "I[ED]GR"
+    notes: >-
+      Cuts straight after the recognition sequence, so it is scarless by
+      construction whatever the downstream domain starts with -- unless that
+      residue is Pro or Arg, which block cleavage. The site itself is
+      I-(E or D)-G-R. Known for secondary cleavage at non-canonical sites.
+    reference: >-
+      Supplier documentation (MilliporeSigma, cleavage enzymes for fusion
+      protein purification)
+    confidence: high
+
+  - name: enterokinase
+    full_name: Enteropeptidase (enterokinase) light chain
+    aliases: [ek, enteropeptidase, enterokinase]
+    category: laboratory
+    linear: true
+    site: "DDDDK|"
+    p_prime_excluded: "P"
+    regex: "DDDDK"
+    notes: >-
+      Like factor Xa it cuts straight after its site, so it leaves no scar at
+      all unless the downstream domain starts with Pro, which blocks it. The
+      run of aspartates is strongly acidic, which is worth remembering for a
+      linker that also has to stay flexible and soluble.
+    reference: >-
+      Supplier documentation (MilliporeSigma, cleavage enzymes for fusion
+      protein purification)
+    confidence: high
+
+  - name: furin
+    full_name: Furin (PCSK3)
+    aliases: [furin, pcsk3]
+    category: endogenous
+    linear: true
+    site: "RVKR|"
+    p_prime_excluded: "P"
+    regex: "R.[KR]R"
+    notes: >-
+      Processes substrates in the secretory pathway, so a furin site makes a
+      construct that is cleaved during secretion rather than by an added
+      enzyme. Canonical motif R-X-(K or R)-R; the minimal form is R-X-X-R and
+      is cut less efficiently. The site given here, RVKR, is one common
+      instantiation of that consensus; the scan pattern matches the consensus
+      itself, so it will find other instantiations in a construct.
+    reference: "Tian et al. 2011, Int J Mol Sci 12:1060 (FurinDB)"
+    confidence: medium
+
+  - name: SUMO
+    full_name: SUMO protease (Ulp1 catalytic domain)
+    aliases: [ulp1, sumo, senp]
+    category: laboratory
+    linear: false
+    site: ""
+    notes: >-
+      Cleaves after the Gly-Gly at the SUMO C-terminus and leaves a completely
+      native N-terminus, which is exactly what a zymogen wants -- but it
+      recognises the folded SUMO domain, not a sequence, so it cannot be
+      encoded in a linker. Using it means fusing the whole ~100-residue SUMO
+      domain, which is a different construct from the one this tool builds.
+    reference: >-
+      Thermo Fisher product documentation (SUMO protease); Mossessova and Lima
+      2000, Mol Cell 5:865
+    confidence: high
